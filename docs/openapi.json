@@ -1,0 +1,587 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Livraison express",
+    "summary": "Prédit si une commande peut être livrée en express.",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "santé"
+        ],
+        "summary": "Health",
+        "description": "Vivacité : le processus répond (ne dit rien du modèle).",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "tags": [
+          "santé"
+        ],
+        "summary": "Ready",
+        "description": "Disponibilité : un modèle est chargé et l'API peut prédire.",
+        "operationId": "ready_health_ready_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ready"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Aucun modèle chargé.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotReady"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/model": {
+      "get": {
+        "tags": [
+          "modèle"
+        ],
+        "summary": "Model",
+        "description": "Fiche du modèle servi : version, date, métriques, variables, empreinte des données.",
+        "operationId": "model_v1_model_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelCard"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Clé d'API absente ou invalide."
+          },
+          "503": {
+            "description": "Aucun modèle chargé."
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    },
+    "/v1/predict": {
+      "post": {
+        "tags": [
+          "prédiction"
+        ],
+        "summary": "Predict",
+        "description": "Prédit l'éligibilité d'une commande à la livraison express.",
+        "operationId": "predict_v1_predict_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Order"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Prediction"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Clé d'API absente ou invalide."
+          },
+          "503": {
+            "description": "Aucun modèle chargé."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "Health": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ok",
+            "title": "Status",
+            "default": "ok"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "commit": {
+            "type": "string",
+            "title": "Commit"
+          },
+          "environment": {
+            "type": "string",
+            "title": "Environment"
+          }
+        },
+        "type": "object",
+        "required": [
+          "version",
+          "commit",
+          "environment"
+        ],
+        "title": "Health",
+        "description": "Réponse de `/health` : le processus vit, avec la version et le commit servis."
+      },
+      "ModelCard": {
+        "properties": {
+          "project": {
+            "type": "string",
+            "title": "Project",
+            "default": "livraison-express"
+          },
+          "model_version": {
+            "type": "string",
+            "title": "Model Version",
+            "description": "Identifiant unique du modèle, attribué à l'entraînement."
+          },
+          "code_version": {
+            "type": "string",
+            "title": "Code Version",
+            "description": "Version de l'application qui l'a entraîné."
+          },
+          "trained_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Trained At"
+          },
+          "model_type": {
+            "type": "string",
+            "title": "Model Type",
+            "default": "LogisticRegression"
+          },
+          "task": {
+            "type": "string",
+            "title": "Task",
+            "default": "classification binaire"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target"
+          },
+          "features": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Features"
+          },
+          "threshold": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Threshold",
+            "description": "Seuil utilisé pour l'évaluation."
+          },
+          "metrics": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Metrics"
+          },
+          "training_rows": {
+            "type": "integer",
+            "title": "Training Rows"
+          },
+          "test_rows": {
+            "type": "integer",
+            "title": "Test Rows"
+          },
+          "data_fingerprint": {
+            "type": "string",
+            "title": "Data Fingerprint",
+            "description": "Empreinte SHA-256 des données d'entraînement."
+          },
+          "sklearn_version": {
+            "type": "string",
+            "title": "Sklearn Version"
+          },
+          "python_version": {
+            "type": "string",
+            "title": "Python Version"
+          },
+          "mlflow_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mlflow Run Id",
+            "description": "Run MLflow, si le suivi est activé."
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Limitations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model_version",
+          "code_version",
+          "trained_at",
+          "target",
+          "features",
+          "threshold",
+          "metrics",
+          "training_rows",
+          "test_rows",
+          "data_fingerprint",
+          "sklearn_version",
+          "python_version"
+        ],
+        "title": "ModelCard",
+        "description": "Métadonnées enregistrées à côté de chaque modèle.\n\nElles répondent aux questions d'exploitation : quel modèle tourne, entraîné quand, sur quelles\ndonnées (empreinte), avec quel code et quelles bibliothèques, et avec quelles performances."
+      },
+      "NotReady": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "not_ready",
+            "title": "Status",
+            "default": "not_ready"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "NotReady",
+        "description": "Réponse de `/health/ready` (503) quand aucun modèle n'est chargé."
+      },
+      "Order": {
+        "properties": {
+          "hour": {
+            "type": "integer",
+            "maximum": 23.0,
+            "minimum": 0.0,
+            "title": "Hour",
+            "description": "Heure de la commande (0 à 23)."
+          },
+          "day_of_week": {
+            "type": "integer",
+            "maximum": 6.0,
+            "minimum": 0.0,
+            "title": "Day Of Week",
+            "description": "Jour de la semaine : 0 = lundi, 6 = dimanche."
+          },
+          "weekend": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ],
+            "title": "Weekend",
+            "description": "1 si la commande est passée le samedi ou le dimanche."
+          },
+          "distance_km": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Distance Km",
+            "description": "Distance de livraison, en kilomètres."
+          },
+          "order_value_eur": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Order Value Eur",
+            "description": "Montant de la commande, en euros."
+          },
+          "weight_kg": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Weight Kg",
+            "description": "Poids du colis, en kilogrammes."
+          },
+          "stock_available": {
+            "type": "integer",
+            "enum": [
+              0,
+              1
+            ],
+            "title": "Stock Available",
+            "description": "1 si tous les articles sont en stock."
+          },
+          "preparation_time_min": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Preparation Time Min",
+            "description": "Temps de préparation estimé, en minutes."
+          },
+          "carrier_capacity": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Carrier Capacity",
+            "description": "Capacité restante du transporteur (0 à 1)."
+          },
+          "weather": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "pluie",
+              "neige",
+              "orage"
+            ],
+            "title": "Weather",
+            "description": "Météo prévue."
+          },
+          "delivery_zone": {
+            "type": "string",
+            "enum": [
+              "centre",
+              "proche_banlieue",
+              "banlieue",
+              "rurale"
+            ],
+            "title": "Delivery Zone",
+            "description": "Zone de livraison."
+          },
+          "customer_type": {
+            "type": "string",
+            "enum": [
+              "standard",
+              "premium"
+            ],
+            "title": "Customer Type",
+            "description": "Type de client."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "hour",
+          "day_of_week",
+          "weekend",
+          "distance_km",
+          "order_value_eur",
+          "weight_kg",
+          "stock_available",
+          "preparation_time_min",
+          "carrier_capacity",
+          "weather",
+          "delivery_zone",
+          "customer_type"
+        ],
+        "title": "Order",
+        "description": "Les caractéristiques d'une commande, telles que le modèle les attend.\n\nUn champ inconnu est refusé plutôt qu'ignoré : une faute de frappe côté client doit se voir.\n`order_id` n'en fait pas partie, car l'identifiant ne doit jamais influencer la prédiction.",
+        "examples": [
+          {
+            "carrier_capacity": 0.85,
+            "customer_type": "premium",
+            "day_of_week": 2,
+            "delivery_zone": "centre",
+            "distance_km": 3.5,
+            "hour": 14,
+            "order_value_eur": 89.9,
+            "preparation_time_min": 18,
+            "stock_available": 1,
+            "weather": "normal",
+            "weekend": 0,
+            "weight_kg": 2.4
+          }
+        ]
+      },
+      "Prediction": {
+        "properties": {
+          "express_eligible": {
+            "type": "boolean",
+            "title": "Express Eligible",
+            "description": "Décision, pour les machines."
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "oui",
+              "non"
+            ],
+            "title": "Decision",
+            "description": "Décision, pour les humains."
+          },
+          "probability": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Probability",
+            "description": "Probabilité d'éligibilité estimée."
+          },
+          "threshold": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Threshold",
+            "description": "Seuil de décision appliqué."
+          },
+          "model_version": {
+            "type": "string",
+            "title": "Model Version",
+            "description": "Version du modèle qui a produit la prédiction."
+          },
+          "prediction_timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Prediction Timestamp",
+            "description": "Date de la prédiction (UTC)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "express_eligible",
+          "decision",
+          "probability",
+          "threshold",
+          "model_version",
+          "prediction_timestamp"
+        ],
+        "title": "Prediction",
+        "description": "Éligibilité d'une commande à la livraison express.\n\nLa probabilité et la décision sont distinctes : 0,51 et 0,99 donnent toutes deux « oui » avec un\nseuil de 0,5, mais pas avec la même confiance. Le seuil traduit le score en décision : il se\nrègle sans réentraîner le modèle."
+      },
+      "Ready": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ready",
+            "title": "Status",
+            "default": "ready"
+          },
+          "model_version": {
+            "type": "string",
+            "title": "Model Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model_version"
+        ],
+        "title": "Ready",
+        "description": "Réponse de `/health/ready` quand un modèle est chargé."
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    },
+    "securitySchemes": {
+      "APIKeyHeader": {
+        "type": "apiKey",
+        "description": "Clé d'API fournie par l'exploitant.",
+        "in": "header",
+        "name": "X-API-Key"
+      }
+    }
+  }
+}

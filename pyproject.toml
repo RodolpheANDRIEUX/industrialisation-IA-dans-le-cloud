@@ -1,0 +1,104 @@
+[project]
+name = "livraison-express"
+version = "0.1.0"
+description = "Prédit si une commande peut être livrée en express : API, entraînement et batch issus d'un notebook."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Rodolphe Andrieux" }]
+requires-python = ">=3.14"
+# Seulement ce qui tourne en production. Bornes basses : les versions exactes sont dans uv.lock.
+dependencies = [
+    "fastapi>=0.140",
+    "joblib>=1.5",
+    "numpy>=2.3",
+    "pandas>=2.3",
+    "pydantic>=2.12",
+    "pydantic-settings>=2.12",
+    "scikit-learn>=1.8",
+    "uvicorn>=0.40",
+]
+
+[project.optional-dependencies]
+# Suivi des expériences, utile en développement. L'image Docker ne l'embarque pas (ADR 0002).
+tracking = ["mlflow>=3.5"]
+
+[project.scripts]
+livraison-express = "livraison_express.cli:main"
+
+[project.urls]
+Source = "https://github.com/RodolpheANDRIEUX/industrialisation-IA-dans-le-cloud"
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx2>=2",  # client HTTP du TestClient de FastAPI
+    "mypy>=1.18",
+    "pandas-stubs>=2.3",
+    "pytest>=9",
+    "pytest-cov>=7",
+    "ruff>=0.15",
+]
+
+# --- Qualité (ADR 0008) --------------------------------------------------------------------------
+
+[tool.ruff]
+line-length = 120
+target-version = "py314"
+src = ["src", "tests"]
+# Le notebook d'origine est une archive : il n'est ni lint, ni exécuté.
+extend-exclude = ["*.ipynb"]
+
+[tool.ruff.lint]
+# E/W/F : erreurs · I : imports · N : nommage · UP : syntaxe moderne · B : bugs probables
+# S : sécurité (bandit) · C4/SIM/RUF : simplifications · PT : style pytest · PL : règles de pylint
+# D : docstrings obligatoires (convention Google), pour les modules, classes et fonctions publiques.
+select = ["E", "W", "F", "I", "N", "UP", "B", "S", "C4", "SIM", "RUF", "PT", "PL", "D"]
+ignore = [
+    "D105", # méthodes magiques : leur rôle est connu
+    "D107", # __init__ : documenté dans la docstring de la classe
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+# Dans les tests : assert, valeurs littérales, et des noms de tests qui se suffisent à eux-mêmes.
+"tests/**" = ["S101", "PLR2004", "D"]
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+files = ["src", "tests"]
+
+[[tool.mypy.overrides]]
+# Bibliothèques sans annotations de types.
+module = ["sklearn.*", "joblib", "mlflow.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = [
+    "--strict-markers",
+    "--cov=livraison_express",
+    "--cov-branch",
+    "--cov-report=term-missing",
+    "--cov-fail-under=90",
+]
+markers = ["etl: tests de la pipeline de données (extraction, nettoyage, validation)"]
+# Tout avertissement fait échouer les tests, sauf le bruit interne à MLflow.
+filterwarnings = [
+    "error",
+    "ignore::DeprecationWarning:mlflow.*",
+    "ignore::FutureWarning:mlflow.*",
+    "ignore::UserWarning:mlflow.*",
+    "ignore::DeprecationWarning:alembic.*",
+    "ignore::DeprecationWarning:sqlalchemy.*",
+    "ignore::pydantic.warnings.PydanticDeprecatedSince20",
+]
+
+[tool.coverage.report]
+exclude_also = ['if __name__ == "__main__":', "if TYPE_CHECKING:"]
