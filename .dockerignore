@@ -1,0 +1,9 @@
+# Seuls pyproject.toml, uv.lock, .python-version, README.md, LICENSE et src/ entrent dans l'image.
+*
+!pyproject.toml
+!uv.lock
+!.python-version
+!README.md
+!LICENSE
+!src/
+**/__pycache__/

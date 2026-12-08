@@ -1,0 +1,48 @@
+# Lancement local, à partir des sources : `docker compose up --build`, puis http://127.0.0.1:8000/docs.
+#   1. le job « train » entraîne un modèle dans le volume « modeles », s'il n'y en a pas encore ;
+#   2. l'API démarre une fois le job terminé avec succès, et sert ce modèle (volume en lecture seule).
+# Mêmes restrictions qu'en production (deploy/compose.yml) : on découvre ici ce qui casserait là-bas.
+# Réentraîner : `docker compose run --rm train train`, puis `docker compose restart api`.
+name: livraison-express-dev
+
+x-service: &service
+  build:
+    context: .
+    args:
+      GIT_SHA: local
+  image: livraison-express:dev
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 128
+  environment:
+    LIVRAISON_ENVIRONMENT: dev
+
+services:
+  train:
+    <<: *service
+    command: ["train", "--if-missing"]
+    restart: "no"
+    # Un job n'a pas de healthcheck : celui de l'image interroge l'API.
+    healthcheck:
+      disable: true
+    volumes:
+      - modeles:/models
+    mem_limit: 1g
+
+  api:
+    <<: *service
+    command: ["serve"]
+    restart: unless-stopped
+    depends_on:
+      train:
+        condition: service_completed_successfully
+    volumes:
+      - modeles:/models:ro
+    ports:
+      - "127.0.0.1:8000:8000"
+    mem_limit: 512m
+
+volumes:
+  modeles:
