@@ -1,0 +1,30 @@
+# Environnements et caches
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+htmlcov/
+dist/
+build/
+
+# Secrets et configuration locale : seul .env.example est versionné
+.env
+*.env
+
+# Produits de l'exécution, à la racine (« data/ » seul masquerait aussi le paquet src/livraison_express/data)
+/models/
+/data/
+/predictions/
+mlflow.db
+mlruns/
+mlartifacts/
+
+# Éditeurs et systèmes
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
