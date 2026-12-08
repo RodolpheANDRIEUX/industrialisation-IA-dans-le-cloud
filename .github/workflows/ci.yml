@@ -1,0 +1,229 @@
+# Intégration continue : à chaque pull request vers develop ou main, avant la fusion. La livraison ne refait
+# pas ces contrôles : une branche protégée ne reçoit que des PR dont la CI est verte.
+#   lint        workflows (actionlint), scripts shell (shellcheck), Dockerfiles (Hadolint), fichiers compose ;
+#   dependances dépendances ajoutées par la PR : failles connues (dependency review) ;
+#   qualite     lint et format Python, types stricts, tests de la pipeline de données, tests et couverture ;
+#   image       build, scan Trivy (bloquant), démarrage durci et test de fumée (entraînement → API → prédiction) ;
+#   gitops      image du réconciliateur, scan, test d'intégration (déploiement, retour arrière, refus) ;
+#   ci-ok       la synthèse : avec « Règles de la PR », le seul contrôle à exiger.
+# Actions et images d'outils épinglées par empreinte (commentaire = version) : une étiquette peut être déplacée
+# par un attaquant, une empreinte non. Dependabot propose les mises à jour des actions.
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Une nouvelle poussée sur une PR annule la vérification en cours.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  ACTIONLINT: rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+  SHELLCHECK: koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d
+  HADOLINT: hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d
+  TRIVY: aquasec/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
+
+jobs:
+  lint:
+    name: Workflows, scripts, Dockerfiles et compose
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Syntaxe, expressions, et risques d'injection dans les scripts des workflows (shellcheck compris).
+      - name: Workflows (actionlint)
+        run: docker run --rm -v "$PWD:/repo:ro" --workdir /repo "$ACTIONLINT" -color
+
+      - name: Scripts shell (shellcheck, POSIX sh)
+        run: |
+          docker run --rm -v "$PWD:/mnt:ro" -w /mnt "$SHELLCHECK" --shell=sh --severity=style \
+            .github/scripts/*.sh deploy/gitops/reconciliateur.sh deploy/gitops/tests/integration.sh
+
+      - name: Dockerfiles (Hadolint)
+        run: |
+          for fichier in Dockerfile deploy/gitops/Dockerfile; do
+            echo "== $fichier"
+            docker run --rm -i "$HADOLINT" < "$fichier"
+          done
+
+      # Un compose invalide ne se découvre pas sur le serveur : le réconciliateur refuserait la révision.
+      - name: Fichiers compose valides
+        env:
+          LIVRAISON_IMAGE_TAG: ci
+          LIVRAISON_ENVIRONMENT: staging
+          LIVRAISON_API_KEY_HASHES: ci
+          LIVRAISON_PORT: "8000"
+          GITOPS_VERSION: ci
+          RACINE: /srv/livraison-express
+          HOTE_UID: "1000"
+          HOTE_GID: "1000"
+          DOCKER_GID: "999"
+        run: |
+          docker compose -f compose.yml config --quiet
+          docker compose -f deploy/compose.yml config --quiet
+          docker compose -f deploy/gitops/compose.yml config --quiet
+
+  dependances:
+    name: Dépendances de la PR
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Bloque une PR qui ajoute une dépendance (Python, action, image) affectée d'une faille HIGH ou CRITICAL.
+      - name: Revue des dépendances
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          comment-summary-in-pr: never
+
+  qualite:
+    name: Qualité du code
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      # Python 3.14 (.python-version) et les versions exactes de uv.lock ; échoue si uv.lock n'est pas à jour.
+      # Avec MLflow (extra « tracking ») : son intégration est testée.
+      - name: Dépendances (uv.lock)
+        run: uv sync --locked --all-extras
+
+      - name: Lint (ruff, règles de sécurité et de pylint comprises)
+        run: uv run ruff check --output-format=github
+
+      - name: Mise en forme (ruff format)
+        run: uv run ruff format --check
+
+      - name: Types (mypy strict)
+        run: uv run mypy
+
+      # La pipeline de données d'abord, isolée : extraction, nettoyage, validation, contrat des dépôts de commandes.
+      - name: Tests de la pipeline de données (ETL)
+        run: uv run pytest -m etl --no-cov
+
+      # Tous les tests, dont le contrat OpenAPI publié (docs/openapi.json). Seuil de couverture : 90 %.
+      - name: Tests et couverture
+        run: uv run pytest --cov-report="markdown-append:$GITHUB_STEP_SUMMARY"
+
+  image:
+    name: Image Docker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write # rapport Trivy dans l'onglet Security
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: livraison-express:ci
+          build-args: GIT_SHA=${{ github.sha }}
+          cache-from: type=gha,scope=app
+          cache-to: type=gha,scope=app,mode=max
+
+      # Bloquant pour toute faille HIGH ou CRITICAL qui a un correctif : c'est une action possible (mettre à jour
+      # une dépendance ou l'image de base). Sauf les failles acceptées, avec leur date d'expiration, dans
+      # .github/trivy/app.trivyignore. Le rapport complet part aussi dans l'onglet Security (SARIF).
+      - name: Scan des vulnérabilités (Trivy)
+        id: trivy
+        run: |
+          docker save livraison-express:ci -o "$RUNNER_TEMP/image.tar"
+          trivy() {
+            docker run --rm -v "$RUNNER_TEMP:/travail" -v "$GITHUB_WORKSPACE/.github/trivy:/trivy:ro" \
+              -v "$RUNNER_TEMP/cache-trivy:/root/.cache/trivy" "$TRIVY" image --quiet --input /travail/image.tar \
+              --ignorefile /trivy/app.trivyignore --scanners vuln --severity HIGH,CRITICAL "$@"
+          }
+          trivy --format sarif --output /travail/trivy.sarif --exit-code 0
+          trivy --skip-db-update --ignore-unfixed --format table --exit-code 1
+
+      - name: Rapport Trivy dans l'onglet Security
+        # Une PR venue d'un fork n'a pas le droit d'écrire dans l'onglet Security.
+        if: >-
+          always() && steps.trivy.outcome != 'skipped'
+          && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: ${{ runner.temp }}/trivy.sarif
+          category: trivy-image
+
+      # L'image comme en production : lecture seule, sans capacités, non-root, sans shell ; le job d'entraînement
+      # remplit un volume, l'API le sert en lecture seule, avec clé d'API ; commit de l'image vérifié.
+      - name: Démarrage durci et test de fumée
+        run: sh .github/scripts/test-de-fumee.sh livraison-express:ci "$GITHUB_SHA"
+
+  gitops:
+    name: Réconciliateur GitOps
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: deploy/gitops
+          load: true
+          tags: gitops:ci
+          build-args: GIT_SHA=${{ github.sha }}
+          cache-from: type=gha,scope=gitops
+          cache-to: type=gha,scope=gitops,mode=max
+
+      - name: Scan des vulnérabilités (Trivy)
+        run: |
+          docker save gitops:ci -o "$RUNNER_TEMP/gitops.tar"
+          docker run --rm -v "$RUNNER_TEMP/gitops.tar:/image.tar:ro" -v "$GITHUB_WORKSPACE/.github/trivy:/trivy:ro" \
+            "$TRIVY" image --quiet --input /image.tar --ignorefile /trivy/gitops.trivyignore \
+            --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --format table
+
+      - name: Test d'intégration (attente, déploiement, retour arrière, refus d'une image non signée)
+        run: sh deploy/gitops/tests/integration.sh gitops:ci
+
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [lint, dependances, qualite, image, gitops]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Synthèse
+        env:
+          RESULTATS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTATS" | jq -r 'to_entries[] | "\(.key) : \(.value.result)"' | tee -a "$GITHUB_STEP_SUMMARY"
+          # « dependances » est sauté hors PR (lancement manuel) : c'est normal. Un échec ou une annulation ne l'est pas.
+          if echo "$RESULTATS" | jq -e 'any(.[]; .result == "failure" or .result == "cancelled")' > /dev/null; then
+            echo "::error::Au moins une vérification a échoué"
+            exit 1
+          fi

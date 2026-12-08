@@ -1,0 +1,34 @@
+name: Bug
+description: Quelque chose ne fonctionne pas comme prévu.
+labels: [bug]
+body:
+  - type: dropdown
+    id: composant
+    attributes:
+      label: Composant
+      options: [API, entraînement, données (ETL), image Docker, CI/CD, déploiement, documentation, autre]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Version de l'application (`/health`) ou commit, et version du modèle (`/v1/model`) si utile.
+  - type: textarea
+    id: constat
+    attributes:
+      label: Ce qui se passe
+      description: Le comportement observé, avec l'identifiant de requête (X-Request-ID) et les messages d'erreur.
+    validations:
+      required: true
+  - type: textarea
+    id: attendu
+    attributes:
+      label: Ce qui devrait se passer
+    validations:
+      required: true
+  - type: textarea
+    id: reproduire
+    attributes:
+      label: Pour reproduire
+      description: Les étapes. Pas de données réelles de commande ni de clé d'API.

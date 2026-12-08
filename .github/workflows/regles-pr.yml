@@ -1,0 +1,68 @@
+# Règles de la pull request : titre, flux GitFlow et, pour une release, version et CHANGELOG.
+# Séparées de la CI parce qu'elles se rejouent aussi quand le titre ou la branche cible change (« edited ») :
+# modifier une PR ne relance pas les tests, et ne peut pas rendre verte une CI rouge.
+# Contrôle requis par la protection des branches, avec « ci-ok » (docs/ci-cd.md).
+name: Règles de la PR
+
+on:
+  pull_request:
+    branches: [develop, main]
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: regles-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  regles:
+    name: Règles de la PR
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Fusionnée en squash vers develop, la PR donne son titre au commit : l'historique reste lisible et le
+      # CHANGELOG se rédige à partir de ces titres. Le titre passe par une variable d'environnement, jamais
+      # interpolé dans le script : un titre forgé ne peut pas injecter de commande.
+      - name: Titre au format Conventional Commits
+        env:
+          TITRE: ${{ github.event.pull_request.title }}
+        run: |
+          motif='^(feat|fix|perf|refactor|docs|test|build|ci|chore|revert)(\([a-z0-9-]+\))?!?: [^ ].*$'
+          if [[ "$TITRE" =~ $motif ]]; then
+            echo "Titre conforme : $TITRE"
+          else
+            echo "::error::Titre non conforme : « $TITRE ». Attendu : type(portée): description (CONTRIBUTING.md)."
+            exit 1
+          fi
+
+      # GitFlow allégé (ADR 0004) : main ne reçoit que des releases et des correctifs ; develop reçoit le travail
+      # courant, les mises à jour de Dependabot, et main après chaque release (report des correctifs).
+      - name: Flux GitFlow (branche source → branche cible)
+        env:
+          SOURCE: ${{ github.head_ref }}
+          CIBLE: ${{ github.base_ref }}
+        run: |
+          case "$CIBLE:$SOURCE" in
+            main:release/[0-9]*.[0-9]*.[0-9]* | main:hotfix/*) ;;
+            develop:feature/* | develop:fix/* | develop:docs/* | develop:refactor/* | develop:test/* | develop:perf/* \
+              | develop:build/* | develop:ci/* | develop:chore/* | develop:dependabot/* | develop:main) ;;
+            *)
+              echo "::error::$SOURCE → $CIBLE : flux non autorisé. Vers main : release/X.Y.Z ou hotfix/*." \
+                "Vers develop : feature/*, fix/*, docs/*… ou main (CONTRIBUTING.md)."
+              exit 1
+              ;;
+          esac
+          echo "Flux autorisé : $SOURCE → $CIBLE"
+
+      # Une release part en production dès sa fusion : sa version et ses notes doivent être prêtes avant.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.base_ref == 'main'
+        with:
+          fetch-depth: 0 # main et les tags existants
+          persist-credentials: false
+
+      - name: Version, uv.lock, tag et CHANGELOG de la release
+        if: github.base_ref == 'main'
+        run: sh .github/scripts/verifier-release.sh origin/main

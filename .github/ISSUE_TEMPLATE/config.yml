@@ -1,0 +1,6 @@
+# Pas d'issue libre : chaque issue part d'un modèle. Une vulnérabilité ne passe jamais par une issue.
+blank_issues_enabled: false
+contact_links:
+  - name: Signaler une vulnérabilité
+    url: https://github.com/RodolpheANDRIEUX/industrialisation-IA-dans-le-cloud/security/advisories/new
+    about: En privé, jamais dans une issue (voir SECURITY.md).

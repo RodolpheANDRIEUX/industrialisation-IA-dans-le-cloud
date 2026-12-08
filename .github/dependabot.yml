@@ -1,0 +1,49 @@
+# Mises à jour automatiques, en PR vers develop (GitFlow) : dépendances Python (uv.lock), actions GitHub,
+# images de base des Dockerfiles. Chaque PR passe la CI complète, comme une autre.
+# Titres « build(deps): … » et « ci(deps): … » : conformes à la règle des titres (Conventional Commits).
+# Délai de 7 jours avant de proposer une nouvelle version : une version piégée est en général retirée avant.
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      production:
+        dependency-type: production
+        update-types: [minor, patch]
+      developpement:
+        dependency-type: development
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directories: [/, /deploy/gitops]
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: build
+      include: scope

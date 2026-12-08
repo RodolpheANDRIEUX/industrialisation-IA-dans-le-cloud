@@ -1,0 +1,10 @@
+# Failles acceptées pour l'image de l'application, lues par le scan Trivy de la CI et de la livraison.
+# Format : un identifiant par ligne, avec sa date d'expiration (exp:AAAA-MM-JJ) : passé la date, le scan bloque
+# de nouveau. Chaque exception dit pourquoi elle est acceptable, qui l'a décidée et quand la retirer.
+
+# libssl3t64 3.5.9 de l'image distroless cc-debian13 : Debian a publié 3.5.10, mais distroless n'est pas encore
+# reconstruite (dernière empreinte le 2026-12-05). Les deux failles touchent QUIC, que l'application n'utilise pas :
+# elle ne fait aucune connexion TLS sortante, et Python ne sert TLS que sur TCP. Même décision que pour ai-hub
+# (Rodolphe, 2026-12-05), même échéance. À retirer dès que l'empreinte de distroless change (PR Dependabot).
+CVE-2026-107494 exp:2026-12-18
+CVE-2026-124709 exp:2026-12-18

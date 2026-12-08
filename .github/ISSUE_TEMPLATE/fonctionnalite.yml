@@ -1,0 +1,23 @@
+name: Fonctionnalité
+description: Une idée ou un besoin nouveau.
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: composant
+    attributes:
+      label: Composant
+      options: [API, entraînement, données (ETL), image Docker, CI/CD, déploiement, documentation, autre]
+    validations:
+      required: true
+  - type: textarea
+    id: besoin
+    attributes:
+      label: Le besoin
+      description: Ce qu'il faut pouvoir faire, pour qui, et pourquoi.
+    validations:
+      required: true
+  - type: textarea
+    id: idee
+    attributes:
+      label: Idée de solution
+      description: Facultatif. Une décision structurante passera par une ADR (docs/adr).
