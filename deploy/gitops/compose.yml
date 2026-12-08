@@ -1,0 +1,61 @@
+# Les réconciliateurs GitOps sur le serveur : un par environnement, chacun dans son dossier.
+#   staging    suit develop : chaque fusion y est déployée (image sha-<commit>) ;
+#   production suit main    : chaque release y est déployée (image X.Y.Z), après approbation dans GitHub.
+# Mis en place une fois à la main, puis mis à jour à la main : ils ne se redéploient pas eux-mêmes
+# (docs/ci-cd.md). Variables dans .env, à côté de ce fichier (voir .env.example).
+name: livraison-express-gitops
+
+# Le groupe docker donne accès au socket, donc l'équivalent des droits root sur le serveur : c'est le prix de tout
+# outil de déploiement. Le reste est restreint au minimum.
+x-reconciliateur: &reconciliateur
+  image: ghcr.io/rodolpheandrieux/industrialisation-ia-dans-le-cloud/gitops:${GITOPS_VERSION:?version publiée du réconciliateur}
+  restart: unless-stopped
+  # L'utilisateur de l'hôte : les fichiers qu'il crée lui appartiennent.
+  user: "${HOTE_UID:?}:${HOTE_GID:?}"
+  group_add: ["${DOCKER_GID:?groupe propriétaire de /var/run/docker.sock}"]
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 256
+  mem_limit: 256m
+
+services:
+  staging:
+    <<: *reconciliateur
+    environment:
+      DOSSIER: ${RACINE:?}/staging
+      DEPOT_URL: https://github.com/RodolpheANDRIEUX/industrialisation-IA-dans-le-cloud.git
+      GITHUB_DEPOT: RodolpheANDRIEUX/industrialisation-IA-dans-le-cloud
+      BRANCHE: develop
+      ENVIRONNEMENT: staging
+      ETIQUETTE: commit
+      # Secrets et réglages de l'instance (clés d'API, port) : hors du dépôt.
+      ENV_FICHIER: ${RACINE}/staging/instance.env
+    # Facultatif : GITHUB_JETON (statut du déploiement sur chaque commit), NTFY_URL (notification).
+    env_file:
+      - path: ${RACINE}/gitops.env
+        required: false
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${RACINE}/staging:${RACINE}/staging
+
+  production:
+    <<: *reconciliateur
+    environment:
+      DOSSIER: ${RACINE}/production
+      DEPOT_URL: https://github.com/RodolpheANDRIEUX/industrialisation-IA-dans-le-cloud.git
+      GITHUB_DEPOT: RodolpheANDRIEUX/industrialisation-IA-dans-le-cloud
+      BRANCHE: main
+      ENVIRONNEMENT: production
+      ETIQUETTE: version
+      # L'image X.Y.Z n'est publiée qu'après l'approbation dans GitHub : on l'attend jusqu'à 7 jours, en laissant
+      # tourner la version précédente. Au-delà, le commit passe en échec, sans que rien n'ait été touché.
+      ATTENTE_MAX: "604800"
+      ENV_FICHIER: ${RACINE}/production/instance.env
+    env_file:
+      - path: ${RACINE}/gitops.env
+        required: false
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${RACINE}/production:${RACINE}/production

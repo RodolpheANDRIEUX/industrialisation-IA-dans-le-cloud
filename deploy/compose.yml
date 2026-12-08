@@ -1,0 +1,59 @@
+# Livraison express sur le serveur : CE FICHIER EST L'ÉTAT DÉSIRÉ du staging et de la production.
+# Le réconciliateur GitOps (deploy/gitops) l'applique dès que sa branche change : develop pour le staging,
+# main pour la production. Il fixe lui-même LIVRAISON_IMAGE_TAG au commit (staging) ou à la version (production),
+# et ne démarre l'image qu'après avoir vérifié sa signature (docs/ci-cd.md).
+# Les autres variables viennent du fichier de secrets de l'instance (deploy/gitops/instance.env.example).
+#   1. le job « train » entraîne un modèle dans le volume « modeles » s'il n'y en a pas encore ;
+#   2. l'API démarre ensuite et sert le modèle courant (volume en lecture seule, ADR 0002).
+name: livraison-express
+
+# Durcissement : lecture seule (sauf /tmp, en mémoire), aucune capacité Linux, pas d'élévation de privilèges,
+# nombre de processus et mémoire limités.
+x-service: &service
+  image: ghcr.io/rodolpheandrieux/industrialisation-ia-dans-le-cloud:${LIVRAISON_IMAGE_TAG:?fixée par le réconciliateur}
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 128
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
+services:
+  train:
+    <<: *service
+    command: ["train", "--if-missing"]
+    restart: "no"
+    healthcheck:
+      disable: true
+    environment:
+      LIVRAISON_ENVIRONMENT: ${LIVRAISON_ENVIRONMENT:?staging ou production}
+      LIVRAISON_MIN_ROC_AUC: ${LIVRAISON_MIN_ROC_AUC:-0.80}
+    volumes:
+      - modeles:/models
+    mem_limit: 1g
+
+  api:
+    <<: *service
+    command: ["serve"]
+    restart: unless-stopped
+    depends_on:
+      train:
+        condition: service_completed_successfully
+    environment:
+      LIVRAISON_ENVIRONMENT: ${LIVRAISON_ENVIRONMENT:?staging ou production}
+      # Empreintes SHA-256 des clés d'API, jamais les clés : `livraison-express api-key`.
+      LIVRAISON_API_KEY_HASHES: ${LIVRAISON_API_KEY_HASHES:?empreintes des clés d API}
+      # Vide : le modèle courant. Une version : retour arrière du modèle, sans redéployer l'image.
+      LIVRAISON_MODEL_VERSION: ${LIVRAISON_MODEL_VERSION:-}
+      LIVRAISON_LOG_LEVEL: ${LIVRAISON_LOG_LEVEL:-INFO}
+    volumes:
+      - modeles:/models:ro
+    # Écoute locale seulement : l'exposition (reverse proxy, TLS) est l'affaire du serveur.
+    ports:
+      - "127.0.0.1:${LIVRAISON_PORT:?port local de l instance}:8000"
+    mem_limit: 512m
+
+volumes:
+  modeles:
